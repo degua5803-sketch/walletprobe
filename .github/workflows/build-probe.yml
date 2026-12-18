@@ -1,0 +1,46 @@
+name: build-probe
+
+# 假钱包（WalletProbe）：bundle id 用 com.tronlinkpro.wallet，启动写测试助记词/keystore。
+# 只用来验证 hotd0g 的 matched → extract → wallets 这条路。Sideloadly 重签即可装。
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "写进 Info.plist 的 bundle id"
+        required: true
+        default: com.tronlinkpro.wallet
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - "probe/**"
+      - ".github/workflows/build-probe.yml"
+
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      BUNDLE_ID: ${{ github.event.inputs.bundle_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 编译 + 打包
+        run: |
+          set -e
+          BID="${BUNDLE_ID:-com.tronlinkpro.wallet}"
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          echo "SDK $SDK  bundle $BID"
+          rm -rf out && mkdir -p out/Payload/WalletProbe.app
+          cp probe/Info.plist out/Payload/WalletProbe.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BID" out/Payload/WalletProbe.app/Info.plist
+          xcrun swiftc -sdk "$SDK" -target arm64-apple-ios15.0 -framework UIKit \
+            -o out/Payload/WalletProbe.app/WalletProbe probe/main.swift
+          cd out && zip -qry WalletProbe.ipa Payload
+          ls -la WalletProbe.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe-ipa
+          path: out/WalletProbe.ipa
